@@ -283,6 +283,8 @@
   .mini.dng:hover{border-color:#d03b3b;color:#d03b3b;background:rgba(208,59,59,.08)}
   .num{width:104px;height:31px;border:1px solid var(--border);background:var(--bg);color:var(--txt);border-radius:6px;text-align:right;padding:0 8px;font:inherit;font-size:13px;font-variant-numeric:tabular-nums}
   .num.err{border-color:#d03b3b;background:rgba(208,59,59,.08)}
+  .num:disabled{opacity:.55;cursor:not-allowed;background:transparent}
+  .aviso>svg{width:18px;height:18px;flex-shrink:0;color:#b07a00}
   .pc,.ac{font-size:12.5px;font-variant-numeric:tabular-nums}
   .ac{font-weight:600}
 
@@ -797,7 +799,7 @@ const ICON_PATHS = {
   layers:'<path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   receipt:'<path d="M5 3h14v18l-2.5-1.6L14 21l-2-1.6L10 21l-2.5-1.6L5 21z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
-  history:'<pathd="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3 4.5v4.5h4.5"/><path d="M12 7.5V12l3 2"/>',
+  history:'<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3 4.5v4.5h4.5"/><path d="M12 7.5V12l3 2"/>',
   user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6.5 8-6.5s7.2 2.5 8 6.5"/>',
   lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   eye:'<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -890,6 +892,7 @@ function abrir(id){
     pedirSenha(() => abrir(id));
     return;
   }
+  if(id === 'auditoria' && comercial()){ toast('O login comercial não tem acesso à auditoria'); if(!atual) abrir('home'); return; }
   atual = id;
   document.querySelectorAll('.item').forEach(i => i.classList.toggle('active', i.dataset.id === id));
   Object.values(iframes).forEach(f => f.classList.remove('show'));
@@ -981,6 +984,14 @@ const SYNC = { on:!!URL_SERVIDOR, base:null, rev:0, enviando:false, denovo:false
    ===================================================================== */
 const SENHA_HASH = '13a8e37ca1560c44278bfd7252e317942fe145b5029d69eb4894ab8a63b021b6';
 const ADMIN_HASH = '955affa283a98f3ff76c3cb9c01bd9474d1c70c9b2983128cc23e8012ae499b2';
+/* LOGIN DO COMERCIAL — usuário "comercial".
+   Só pode lançar as METAS dos indicadores da área Comercial (não altera realizados,
+   outras áreas, o indicador global nem o cadastro de indicadores).
+   Para trocar a senha: gerarHashSenha('NovaSenha') e cole o código no lugar de COMERCIAL_HASH. */
+const COMERCIAL_LOGIN = 'comercial';
+const COMERCIAL_HASH = '0f3692ba7c18b746e6cb1036fd5a9062dcf1eda38550fe6712b2085212e639fc';
+const AREA_COMERCIAL = 'Comercial';
+const CHAVE_COM = 'portalEleveComercial';
 const CHAVE_ADM = 'portalEleveAdmin';        // liberação de administrador dura até fechar a aba
 const PROTEGIDAS = ['lancamentos', 'auditoria'];   // telas que exigem senha
 const CHAVE_LIB = 'portalEleveLiberado';     // liberação dura até fechar a aba
@@ -1034,7 +1045,25 @@ function marcarAdmin(sim){
   try { sim ? sessionStorage.setItem(CHAVE_ADM, ADMIN_HASH) : sessionStorage.removeItem(CHAVE_ADM); } catch(e){}
   window.__adm = sim; atualizarCadeado();
 }
-function liberado(){ if(admin()) return true; try { return comToken(sessionStorage.getItem(CHAVE_LIB) === SENHA_HASH); } catch(e){ return comToken(!!window.__lib); } }
+// Login comercial (vale até fechar a aba). O administrador nunca é tratado como comercial.
+function comercial(){ if(admin()) return false; let ok; try { ok = sessionStorage.getItem(CHAVE_COM) === COMERCIAL_HASH; } catch(e){ ok = !!window.__com; } return comToken(ok); }
+function marcarComercial(sim){
+  try { sim ? sessionStorage.setItem(CHAVE_COM, COMERCIAL_HASH) : sessionStorage.removeItem(CHAVE_COM); } catch(e){}
+  window.__com = sim; atualizarCadeado();
+}
+const ehComercial = i => !!i && normTxt(i.area) === normTxt(AREA_COMERCIAL);
+const areaComercial = () => (DB.areas.find(a => normTxt(a.nome) === normTxt(AREA_COMERCIAL)) || {}).nome || null;
+// Pode alterar este valor? Login comercial: só a meta dos indicadores da área Comercial
+function podeEditar(id, campo){
+  if(!liberado()) return false;
+  if(!comercial()) return true;
+  return campo === 'meta' && id !== GID && ehComercial(DB.indicadores.find(x => x.id === id));
+}
+// Confere se um pacote de alterações respeita o limite do login comercial
+const diffComercialOk = d => !d.estrutura && !d.anos.length &&
+  d.valores.every(([, id, c]) => c === 'meta' && id !== GID && ehComercial(DB.indicadores.find(x => x.id === id)));
+const MSG_COM = 'O login comercial só pode alterar as metas da área Comercial';
+function liberado(){ if(admin() || comercial()) return true; try { return comToken(sessionStorage.getItem(CHAVE_LIB) === SENHA_HASH); } catch(e){ return comToken(!!window.__lib); } }
 // Executa a ação só se for administrador; senão pede a senha do administrador
 function comoAdmin(acao){ if(admin()) acao(); else pedirSenha(acao, true); }
 function marcarLiberado(sim){
@@ -1045,15 +1074,16 @@ function atualizarCadeado(){
   const lib = liberado();
   document.getElementById('btnBloq').style.display = lib ? '' : 'none';
   const u = document.getElementById('usrSt');
-  u.innerHTML = lib ? `${ic('user')}${esc(usuarioAtual())}${admin() ? ' · admin' : ''}` : '';
-  PROTEGIDAS.forEach(id => document.querySelector(`.item[data-id="${id}"]`)?.classList.toggle('locked', !lib));
+  const com = comercial();
+  u.innerHTML = lib ? `${ic('user')}${esc(usuarioAtual())}${admin() ? ' · admin' : com ? ' · metas comerciais' : ''}` : '';
+  PROTEGIDAS.forEach(id => document.querySelector(`.item[data-id="${id}"]`)?.classList.toggle('locked', !lib || (com && id === 'auditoria')));
 }
 function pedirSenha(depois, soAdmin){
   let tent = 0;
   abrirModal({
     titulo:soAdmin ? `Senha do administrador<small>Somente o administrador pode incluir ou excluir indicadores</small>`
                    : `Área restrita<small>Digite a senha para lançar ou alterar valores</small>`,
-    corpo:`<div class="fld"><label for="sNome">Seu nome <small>(fica registrado na auditoria de alterações)</small></label>
+    corpo:`<div class="fld"><label for="sNome">${soAdmin ? 'Seu nome' : 'Seu nome ou login'} <small>(fica registrado na auditoria${soAdmin ? ' de alterações' : ' · equipe comercial: use o login <b>comercial</b>'})</small></label>
         <input id="sNome" maxlength="60" autocomplete="name" placeholder="Ex.: Maria Souza" value="${esc(ultimoNome())}"></div>
       <div class="fld"><label for="sSenha">${soAdmin ? 'Senha do administrador' : 'Senha'}</label>
         <div class="pwd"><input id="sSenha" type="password" autocomplete="current-password" placeholder="••••••••"><button type="button" class="olho" id="sOlho" title="Mostrar senha" aria-label="Mostrar senha">${ic('eye')}</button></div></div>
@@ -1066,11 +1096,21 @@ function pedirSenha(depois, soAdmin){
       const nm = document.getElementById('sNome'), nome = nm.value.replace(/\s+/g, ' ').trim();
       if(nome.length < 2){ nm.classList.add('err'); nm.focus(); toast('Informe seu nome: ele fica registrado nas alterações'); return; }
       nm.classList.remove('err');
+      const loginCom = normTxt(nome) === COMERCIAL_LOGIN, ehCom = h === COMERCIAL_HASH && loginCom && !soAdmin;
       if(h === ADMIN_HASH || (h === SENHA_HASH && !soAdmin)) guardarUsuario(nome);
-      if(h === ADMIN_HASH){ guardarToken(el.value); marcarAdmin(true); fecharModal(); toast('Acesso de administrador liberado'); depois && depois(); return; }
-      if(h === SENHA_HASH && !soAdmin){ guardarToken(el.value); marcarLiberado(true); fecharModal(); toast('Acesso liberado'); depois && depois(); return; }
+      if(ehCom) guardarUsuario('Comercial');
+      if(h === ADMIN_HASH){ guardarToken(el.value); marcarComercial(false); marcarAdmin(true); fecharModal(); toast('Acesso de administrador liberado'); depois && depois(); return; }
+      if(h === SENHA_HASH && !soAdmin){ guardarToken(el.value); marcarComercial(false); marcarLiberado(true); fecharModal(); toast('Acesso liberado'); depois && depois(); return; }
+      if(ehCom){
+        guardarToken(el.value); marcarAdmin(false); marcarLiberado(false); marcarComercial(true); fecharModal();
+        toast('Login comercial: você pode lançar as metas da área Comercial');
+        if(atual === 'lancamentos') renderLanc();
+        depois && depois(); return;
+      }
       tent++; el.value = ''; el.classList.add('err'); el.focus();
       if(h === SENHA_HASH && soAdmin){ toast('Essa senha não permite incluir indicadores. Use a senha do administrador.'); return; }
+      if(h === COMERCIAL_HASH && soAdmin){ toast('O login comercial não permite esta ação. Use a senha do administrador.'); return; }
+      if(h === COMERCIAL_HASH && !loginCom){ nm.classList.add('err'); toast('Para essa senha, digite comercial no campo de login'); return; }
       toast(tent >= 3 ? 'Senha incorreta. Peça a senha ao responsável.' : 'Senha incorreta');
     } },
     aoAbrir:() => {
@@ -1084,7 +1124,7 @@ function pedirSenha(depois, soAdmin){
   });
 }
 document.getElementById('btnBloq').onclick = () => {
-  guardarToken(null); guardarUsuario(null); marcarAdmin(false); marcarLiberado(false); toast('Lançamentos bloqueados');
+  guardarToken(null); guardarUsuario(null); marcarAdmin(false); marcarLiberado(false); marcarComercial(false); toast('Lançamentos bloqueados');
   if(PROTEGIDAS.includes(atual)) abrir('indicadores');
 };
 document.getElementById('btnMenu').onclick = () => side.classList.toggle('open');
@@ -1297,6 +1337,7 @@ async function enviar(){
   if(!SYNC.base){ SYNC.timer = setTimeout(enviar, 3000); return; }
   const diff = calcDiff(SYNC.base, DB);
   if(diffVazio(diff)){ setEstado('ok'); return; }
+  if(comercial() && !diffComercialOk(diff)){ toast(MSG_COM + ' — alteração descartada'); DB = normalizarDB(clone(SYNC.base)); guardarLocal(); redesenhar(); setEstado('ok'); return; }
   const tok = tokenAtual();
   if(!tok){ toast('Entre com a senha para salvar no servidor'); DB = normalizarDB(clone(SYNC.base)); guardarLocal(); redesenhar(); return; }
   SYNC.enviando = true; SYNC.seq++; setEstado('env');
@@ -1625,18 +1666,21 @@ function pedirUnidade(){
 }
 function desenharLanc(){
   garantirAno();
+  const com = comercial();
+  if(com) EST.lancArea = areaComercial() || 'todas';
   if(EST.lancArea !== 'todas' && !areasTodas().includes(EST.lancArea)) EST.lancArea = 'todas';
-  const lista = filtrados(EST.lancArea);
+  const lista = com ? (areaComercial() ? filtrados(areaComercial()) : []) : filtrados(EST.lancArea);
   const adm = admin(), icNovo = adm ? ic('plus') : ic('lock'), ttNovo = adm ? 'Nova meta / indicador' : 'Nova meta / indicador (somente administrador)';
   vLanc.innerHTML = `<div class="vwrap">
     <div class="vhead">
-      <div><h2 class="vtitle">Lançar Valores</h2><p class="vsub">Digite as metas e os valores realizados de cada mês. Tudo é salvo automaticamente ${SYNC.on ? 'no servidor e aparece para todos os usuários' : 'neste navegador'}.${usuarioAtual() ? ` Lançando como <b>${esc(usuarioAtual())}</b>.` : ''}</p></div>
+      <div><h2 class="vtitle">${com ? 'Lançar Metas Comerciais' : 'Lançar Valores'}</h2><p class="vsub">${com ? 'Digite as metas de cada mês dos indicadores comerciais' : 'Digite as metas e os valores realizados de cada mês'}. Tudo é salvo automaticamente ${SYNC.on ? 'no servidor e aparece para todos os usuários' : 'neste navegador'}.${usuarioAtual() ? ` Lançando como <b>${esc(usuarioAtual())}</b>.` : ''}</p></div>
       <div class="vacts">
         <button class="btn" data-act="ir-painel" title="Ver painel">${ic('gauge')}<span class="t">Ver painel</span></button>
-        <button class="btn pri" data-act="novo" title="${ttNovo}">${icNovo}<span class="t">Nova meta / indicador</span></button>
+        ${com ? '' : `<button class="btn pri" data-act="novo" title="${ttNovo}">${icNovo}<span class="t">Nova meta / indicador</span></button>`}
       </div>
     </div>
-    <div class="tools">
+    ${com ? `<div class="info aviso">${ic('lock')}<span>Login <b>comercial</b>: aqui você lança somente as <b>metas</b> dos indicadores da área ${esc(areaComercial() || AREA_COMERCIAL)}. Realizados, outras áreas e o cadastro de indicadores ficam bloqueados.</span></div>` : ''}
+    ${com ? `<div class="tools">${selAnos('lAno')}<span class="salvo" id="salvoInfo"></span></div>` : `<div class="tools">
       ${selAnos('lAno')}
       <button class="btn" data-act="novo-ano" title="Criar um novo ano">${ic('cal')}<span class="t">Novo ano</span></button>
       <select class="sel" id="lArea" title="Área"><option value="todas">Todas as áreas</option>${areasTodas().map(a => `<option ${a === EST.lancArea ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
@@ -1646,14 +1690,15 @@ function desenharLanc(){
       <button class="btn" data-act="exportar" title="Baixar uma cópia de todos os dados (.json)">${ic('download')}<span class="t">Exportar backup</span></button>
       <button class="btn" data-act="importar" title="Carregar um backup (.json)${adm ? '' : ' — somente administrador'}">${adm ? ic('upload') : ic('lock')}<span class="t">Importar backup</span></button>
       <button class="btn dng" data-act="restaurar" title="Voltar aos dados originais da planilha${adm ? '' : ' — somente administrador'}">${adm ? ic('undo') : ic('lock')}<span class="t">Restaurar planilha</span></button>
-    </div>
+    </div>`}
     ${avisoSync()}
     ${lista.length ? `<div class="panel" style="margin-top:0"><div class="tscroll lscroll"><table class="tb lt">
       <thead><tr><th class="l stk">Indicador</th><th class="l stk2">Linha</th>${MESES.map(m => `<th>${m}/${String(EST.ano).slice(2)}</th>`).join('')}
         <th title="Considera apenas os meses com meta e realizado preenchidos">Acum.</th></tr></thead>
-      ${linhasGlobal()}
+      ${com ? '' : linhasGlobal()}
       ${grupos(lista).map(g => `<tbody class="ahd" data-area="${esc(g.area)}"><tr><td colspan="15"><div class="ahl">${ic(areaIcone(g.area))}${esc(g.area)}<span>${g.itens.length} ${g.itens.length === 1 ? 'indicador' : 'indicadores'}</span></div></td></tr></tbody>`
         + g.itens.map(linhasLanc).join('')).join('')}</table></div></div>`
+      : com ? `<div class="vazio">Nenhum indicador cadastrado na área ${esc(AREA_COMERCIAL)}. Peça ao administrador para cadastrar.</div>`
       : `<div class="vazio">Nenhum indicador nesta área.<br><br><button class="btn pri" data-act="novo" title="${ttNovo}">${icNovo}<span class="t">Nova meta / indicador</span></button></div>`}
     <p class="info" style="margin-top:14px">Dica: aceita números como <b>3.200.000</b>, <b>3200000</b> ou <b>65,5</b>. Para percentuais, digite o número (ex.: 65 para 65%).
       <b>Enter</b> desce para o próximo campo do mesmo mês.
@@ -1670,16 +1715,16 @@ function acumCells(i){
 }
 function linhasLanc(i){
   const v = vals(EST.ano, i.id), id = esc(i.id), ac = acumCells(i);
-  const cu = campoUnidade(i.unidade);
-  const inp = (k, c) => `<td><span class="nw ${cu.cls}" data-u="${esc(i.unidade)}"><input class="num" style="${cu.pad}" inputmode="decimal" autocomplete="off" data-id="${id}" data-c="${c}" data-m="${k}" value="${num(v[c][k], 4)}" aria-label="${esc(i.nome)} – ${c === 'meta' ? 'Meta' : 'Realizado'} ${MESES_LONGO[k]} (${esc(i.unidade)})"></span></td>`;
+  const cu = campoUnidade(i.unidade), com = comercial();
+  const inp = (k, c) => `<td><span class="nw ${cu.cls}" data-u="${esc(i.unidade)}"><input class="num" style="${cu.pad}" inputmode="decimal" autocomplete="off" data-id="${id}" data-c="${c}" data-m="${k}" value="${num(v[c][k], 4)}" aria-label="${esc(i.nome)} – ${c === 'meta' ? 'Meta' : 'Realizado'} ${MESES_LONGO[k]} (${esc(i.unidade)})"${podeEditar(i.id, c) ? '' : ' disabled title="Somente leitura para o login comercial"'}></span></td>`;
   return `<tbody class="grp" data-id="${id}"><tr><td class="l stk" rowspan="3">
-      <div class="li-top">${tagArea(i.area, 'li-a')}<span class="grip" role="button" tabindex="0" draggable="true" data-grip="${id}" title="Arraste para mudar a ordem (ou use as setas ↑ ↓)" aria-label="Mover ${esc(i.nome)}">${ic('grip')}</span></div><div class="li-n">${esc(i.nome)}</div><div class="li-u">${esc(i.unidade)} · ${dirTxt(i)}</div>
+      <div class="li-top">${tagArea(i.area, 'li-a')}${com ? '' : `<span class="grip" role="button" tabindex="0" draggable="true" data-grip="${id}" title="Arraste para mudar a ordem (ou use as setas ↑ ↓)" aria-label="Mover ${esc(i.nome)}">${ic('grip')}</span>`}</div><div class="li-n">${esc(i.nome)}</div><div class="li-u">${esc(i.unidade)} · ${dirTxt(i)}</div>
       <div class="li-acts">
-        <button class="mini" data-act="editar" data-id="${id}" title="Editar indicador">${ic('edit')}</button>
+        ${com ? '' : `<button class="mini" data-act="editar" data-id="${id}" title="Editar indicador">${ic('edit')}</button>`}
         <button class="mini" data-act="repetir" data-id="${id}" title="Repetir a meta de janeiro em todos os meses">${ic('fill')}</button>
-        <button class="mini dng" data-act="excluir" data-id="${id}" title="Excluir indicador${admin() ? '' : ' (somente administrador)'}">${ic('trash')}</button>
+        ${com ? '' : `<button class="mini dng" data-act="excluir" data-id="${id}" title="Excluir indicador${admin() ? '' : ' (somente administrador)'}">${ic('trash')}</button>`}
       </div></td>
-    <td class="l stk2 lb"><div class="lbw">Meta<select class="usel" data-un="${id}" title="Unidade do indicador — clique para alterar" aria-label="Unidade de ${esc(i.nome)}">${opcoesUnidade(i.unidade, true)}</select></div></td>${MESES.map((_, k) => inp(k, 'meta')).join('')}<td class="ac" data-ac="meta-${id}">${ac.meta}</td></tr>
+    <td class="l stk2 lb"><div class="lbw">Meta${com ? `<span class="ub">${esc(i.unidade)}</span>` : `<select class="usel" data-un="${id}" title="Unidade do indicador — clique para alterar" aria-label="Unidade de ${esc(i.nome)}">${opcoesUnidade(i.unidade, true)}</select>`}</div></td>${MESES.map((_, k) => inp(k, 'meta')).join('')}<td class="ac" data-ac="meta-${id}">${ac.meta}</td></tr>
     <tr><td class="l stk2 lb"><div class="lbw">Realizado<span class="ub">${esc(i.unidade)}</span></div></td>${MESES.map((_, k) => inp(k, 'real')).join('')}<td class="ac" data-ac="real-${id}">${ac.real}</td></tr>
     <tr><td class="l stk2 lb">% Atingimento</td>${MESES.map((_, k) => pctCell(i, k)).join('')}<td class="ac ${ac.a == null ? '' : 'h-' + ac.s}" data-ac="pct-${id}">${ac.pct}</td></tr></tbody>`;
 }
@@ -1756,6 +1801,7 @@ vLanc.addEventListener('change', e => {
   if(t.id === 'lArea'){ EST.lancArea = t.value; renderLanc(); return; }
   if(t.classList.contains('usel')){
     const i = DB.indicadores.find(x => x.id === t.dataset.un); if(!i) return;
+    if(comercial()){ t.value = i.unidade; toast(MSG_COM); return; }
     let u = t.value;
     if(u === '__outra'){ u = pedirUnidade(); if(!u){ t.value = i.unidade; return; } }
     i.unidade = u; salvarDB(); renderLanc(); toast(`Unidade de "${i.nome}" alterada para ${u}`);
@@ -1763,6 +1809,7 @@ vLanc.addEventListener('change', e => {
   }
   if(t.classList.contains('num')){
     const i = t.dataset.id === GID ? indGlobal() : DB.indicadores.find(x => x.id === t.dataset.id); if(!i) return;
+    if(!podeEditar(i.id, t.dataset.c)){ t.value = num(vals(EST.ano, i.id)[t.dataset.c][+t.dataset.m], 4); toast(MSG_COM); return; }
     const n = parseNum(t.value);
     if(Number.isNaN(n)){ t.classList.add('err'); toast('Valor inválido — use apenas números'); return; }
     t.classList.remove('err');
@@ -1774,7 +1821,7 @@ vLanc.addEventListener('change', e => {
 vLanc.addEventListener('keydown', e => {
   if(e.key !== 'Enter' || !e.target.classList.contains('num')) return;
   e.preventDefault();
-  const col = [...vLanc.querySelectorAll(`.num[data-m="${e.target.dataset.m}"]`)], k = col.indexOf(e.target);
+  const col = [...vLanc.querySelectorAll(`.num[data-m="${e.target.dataset.m}"]:not(:disabled)`)], k = col.indexOf(e.target);
   e.target.dispatchEvent(new Event('change', {bubbles:true}));
   const prox = col[k + 1]; if(prox){ prox.focus(); prox.select(); }
 });
@@ -1782,6 +1829,7 @@ vLanc.addEventListener('focusin', e => { if(e.target.classList.contains('num')) 
 vLanc.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const i = DB.indicadores.find(x => x.id === b.dataset.id);
+  if(comercial() && (!['ir-painel', 'repetir', 'exportar', 'publicar'].includes(b.dataset.act) || (b.dataset.act === 'repetir' && !ehComercial(i)))){ toast(MSG_COM); return; }
   switch(b.dataset.act){
     case 'ir-painel': EST.area = EST.lancArea; abrir('indicadores'); break;
     case 'novo':
@@ -1832,6 +1880,7 @@ vLanc.addEventListener('click', e => {
 
 // ---- Reordenar indicadores (arrastar e soltar ou setas no teclado)
 function moverIndicador(id, alvoId, depois, areaAlvo){
+  if(comercial()){ toast(MSG_COM); return; }
   const ind = DB.indicadores.find(x => x.id === id); if(!ind) return;
   const alvo = alvoId ? DB.indicadores.find(x => x.id === alvoId) : null;
   const novaArea = alvo ? alvo.area : areaAlvo;
@@ -2255,11 +2304,13 @@ function atualizarDetalhe(){
   const f = mbox.querySelector('.dtab tfoot'); if(f) f.innerHTML = detRodape();
 }
 function detTopo(editar){
-  if(editar) return `<div class="dedit">${ic('edit')}<span>Edite direto na tabela — salva sozinho ao sair do campo. <b>Enter</b> desce para o próximo mês. Lançando como <b>${esc(usuarioAtual())}</b>.</span></div>`;
+  if(editar) return `<div class="dedit">${ic('edit')}<span>Edite direto na tabela — salva sozinho ao sair do campo. <b>Enter</b> desce para o próximo mês. Lançando como <b>${esc(usuarioAtual())}</b>.${comercial() ? ' Login comercial: só a coluna <b>Meta</b> pode ser alterada.' : ''}</span></div>`;
   return '';
 }
 function detBotoes(editar, id){
-  const hist = `<button class="btn" data-m="hist" title="Ver quem alterou este indicador">${ic('history')}<span class="t">Histórico</span></button>`;
+  const com = comercial();
+  const hist = com ? '' : `<button class="btn" data-m="hist" title="Ver quem alterou este indicador">${ic('history')}<span class="t">Histórico</span></button>`;
+  if(!editar && com) return `<span class="dsalvo">Somente leitura para o login comercial</span><button class="btn pri" data-close>Fechar</button>`;
   return editar
     ? `<span class="dsalvo" id="dSalvo">Alterações salvas automaticamente</span>${hist}<button class="btn" data-m="lanc">${ic('edit')}<span class="t">Tela de lançamentos</span></button><button class="btn pri" data-close>Concluir</button>`
     : `${hist}<button class="btn" data-close>Fechar</button><button class="btn pri" data-m="editar">${ic('lock')}<span class="t">Editar valores</span></button>`;
@@ -2274,7 +2325,7 @@ function detAcoes(id){
 }
 function abrirDetalheGlobal(){
   DET.id = GID; DET.ano = EST.ano;
-  const g = indGlobal(), v = vals(DET.ano, GID), ed = liberado(), sel = EST.mes === 'acum' ? -1 : EST.mes;
+  const g = indGlobal(), v = vals(DET.ano, GID), ed = podeEditar(GID, 'meta'), sel = EST.mes === 'acum' ? -1 : EST.mes;
   const linhas = MESES.map((_, k) => { const p = periodoGlobal(DET.ano, k);
     return `<tr data-dk="${k}" class="${k === sel ? 'dsel' : ''}"><td class="l">${MESES_LONGO[k]}</td><td>${ed ? inpDet(g, 'meta', k, v.meta[k]) : fmtG(p.meta)}</td><td class="dre">${fmtG(p.real)}</td><td>${p.n || '–'}</td><td class="dpc">${pct(p.a)}</td><td class="l dst">${sPill(status(p.a))}</td></tr>`; }).join('');
   abrirModal({
@@ -2294,11 +2345,11 @@ function abrirDetalhe(id){
   if(id === GID) return abrirDetalheGlobal();
   const i = DB.indicadores.find(x => x.id === id); if(!i) return;
   DET.id = id; DET.ano = EST.ano;
-  const v = vals(DET.ano, id), u = i.unidade, ed = liberado(), sel = EST.mes === 'acum' ? -1 : EST.mes;
+  const v = vals(DET.ano, id), u = i.unidade, edM = podeEditar(id, 'meta'), edR = podeEditar(id, 'real'), ed = edM || edR, sel = EST.mes === 'acum' ? -1 : EST.mes;
   const linhas = MESES.map((_, k) => {
     const a = atingimento(i, v.meta[k], v.real[k]);
     return `<tr data-dk="${k}" class="${k === sel ? 'dsel' : ''}"><td class="l">${MESES_LONGO[k]}</td>
-      <td>${ed ? inpDet(i, 'meta', k, v.meta[k]) : fmt(v.meta[k], u)}</td><td>${ed ? inpDet(i, 'real', k, v.real[k]) : fmt(v.real[k], u)}</td>
+      <td>${edM ? inpDet(i, 'meta', k, v.meta[k]) : fmt(v.meta[k], u)}</td><td>${edR ? inpDet(i, 'real', k, v.real[k]) : fmt(v.real[k], u)}</td>
       <td class="dpc">${pct(a)}</td><td class="l dst">${sPill(status(a))}</td></tr>`;
   }).join('');
   abrirModal({
@@ -2310,13 +2361,14 @@ function abrirDetalhe(id){
       <tbody>${linhas}</tbody><tfoot>${detRodape()}</tfoot></table></div>`,
     rodape:detBotoes(ed, id),
     acoes:detAcoes(id),
-    aoAbrir:() => { if(ed) mbox.querySelector(`.dnum[data-c="real"][data-m="${sel < 0 ? 0 : sel}"]`)?.focus(); else mbox.querySelector('.mfoot .pri')?.focus(); }
+    aoAbrir:() => { const m = sel < 0 ? 0 : sel; if(ed) (mbox.querySelector(`.dnum[data-c="real"][data-m="${m}"]`) || mbox.querySelector(`.dnum[data-m="${m}"]`))?.focus(); else mbox.querySelector('.mfoot .pri')?.focus(); }
   });
 }
 // Salva o valor digitado na janela de detalhe
 function salvarCampoDetalhe(t){
   const i = detInd(); if(!i) return false;
   if(!liberado()){ toast('Entre com a senha para alterar valores'); return false; }
+  if(!podeEditar(i.id, t.dataset.c)){ toast(MSG_COM); return false; }
   const n = parseNum(t.value);
   if(Number.isNaN(n)){ t.classList.add('err'); toast('Valor inválido — use apenas números'); return false; }
   t.classList.remove('err');
