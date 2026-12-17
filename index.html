@@ -985,7 +985,7 @@ const SYNC = { on:!!URL_SERVIDOR, base:null, rev:0, enviando:false, denovo:false
 const SENHA_HASH = '13a8e37ca1560c44278bfd7252e317942fe145b5029d69eb4894ab8a63b021b6';
 const ADMIN_HASH = '955affa283a98f3ff76c3cb9c01bd9474d1c70c9b2983128cc23e8012ae499b2';
 /* LOGIN DO COMERCIAL — usuário "comercial".
-   Só pode lançar as METAS dos indicadores da área Comercial (não altera realizados,
+   Só pode lançar o REALIZADO dos indicadores da área Comercial (não altera metas,
    outras áreas, o indicador global nem o cadastro de indicadores).
    Para trocar a senha: gerarHashSenha('NovaSenha') e cole o código no lugar de COMERCIAL_HASH. */
 const COMERCIAL_LOGIN = 'comercial';
@@ -1053,16 +1053,16 @@ function marcarComercial(sim){
 }
 const ehComercial = i => !!i && normTxt(i.area) === normTxt(AREA_COMERCIAL);
 const areaComercial = () => (DB.areas.find(a => normTxt(a.nome) === normTxt(AREA_COMERCIAL)) || {}).nome || null;
-// Pode alterar este valor? Login comercial: só a meta dos indicadores da área Comercial
+// Pode alterar este valor? Login comercial: só o realizado dos indicadores da área Comercial
 function podeEditar(id, campo){
   if(!liberado()) return false;
   if(!comercial()) return true;
-  return campo === 'meta' && id !== GID && ehComercial(DB.indicadores.find(x => x.id === id));
+  return campo === 'real' && id !== GID && ehComercial(DB.indicadores.find(x => x.id === id));
 }
 // Confere se um pacote de alterações respeita o limite do login comercial
 const diffComercialOk = d => !d.estrutura && !d.anos.length &&
-  d.valores.every(([, id, c]) => c === 'meta' && id !== GID && ehComercial(DB.indicadores.find(x => x.id === id)));
-const MSG_COM = 'O login comercial só pode alterar as metas da área Comercial';
+  d.valores.every(([, id, c]) => c === 'real' && id !== GID && ehComercial(DB.indicadores.find(x => x.id === id)));
+const MSG_COM = 'O login comercial só pode alterar o realizado da área Comercial';
 function liberado(){ if(admin() || comercial()) return true; try { return comToken(sessionStorage.getItem(CHAVE_LIB) === SENHA_HASH); } catch(e){ return comToken(!!window.__lib); } }
 // Executa a ação só se for administrador; senão pede a senha do administrador
 function comoAdmin(acao){ if(admin()) acao(); else pedirSenha(acao, true); }
@@ -1075,7 +1075,7 @@ function atualizarCadeado(){
   document.getElementById('btnBloq').style.display = lib ? '' : 'none';
   const u = document.getElementById('usrSt');
   const com = comercial();
-  u.innerHTML = lib ? `${ic('user')}${esc(usuarioAtual())}${admin() ? ' · admin' : com ? ' · metas comerciais' : ''}` : '';
+  u.innerHTML = lib ? `${ic('user')}${esc(usuarioAtual())}${admin() ? ' · admin' : com ? ' · comercial' : ''}` : '';
   PROTEGIDAS.forEach(id => document.querySelector(`.item[data-id="${id}"]`)?.classList.toggle('locked', !lib || (com && id === 'auditoria')));
 }
 function pedirSenha(depois, soAdmin){
@@ -1103,7 +1103,7 @@ function pedirSenha(depois, soAdmin){
       if(h === SENHA_HASH && !soAdmin){ guardarToken(el.value); marcarComercial(false); marcarLiberado(true); fecharModal(); toast('Acesso liberado'); depois && depois(); return; }
       if(ehCom){
         guardarToken(el.value); marcarAdmin(false); marcarLiberado(false); marcarComercial(true); fecharModal();
-        toast('Login comercial: você pode lançar as metas da área Comercial');
+        toast('Login comercial: você pode lançar o realizado da área Comercial');
         if(atual === 'lancamentos') renderLanc();
         depois && depois(); return;
       }
@@ -1673,13 +1673,13 @@ function desenharLanc(){
   const adm = admin(), icNovo = adm ? ic('plus') : ic('lock'), ttNovo = adm ? 'Nova meta / indicador' : 'Nova meta / indicador (somente administrador)';
   vLanc.innerHTML = `<div class="vwrap">
     <div class="vhead">
-      <div><h2 class="vtitle">${com ? 'Lançar Metas Comerciais' : 'Lançar Valores'}</h2><p class="vsub">${com ? 'Digite as metas de cada mês dos indicadores comerciais' : 'Digite as metas e os valores realizados de cada mês'}. Tudo é salvo automaticamente ${SYNC.on ? 'no servidor e aparece para todos os usuários' : 'neste navegador'}.${usuarioAtual() ? ` Lançando como <b>${esc(usuarioAtual())}</b>.` : ''}</p></div>
+      <div><h2 class="vtitle">${com ? 'Lançar Realizado Comercial' : 'Lançar Valores'}</h2><p class="vsub">${com ? 'Digite o valor realizado de cada mês dos indicadores comerciais' : 'Digite as metas e os valores realizados de cada mês'}. Tudo é salvo automaticamente ${SYNC.on ? 'no servidor e aparece para todos os usuários' : 'neste navegador'}.${usuarioAtual() ? ` Lançando como <b>${esc(usuarioAtual())}</b>.` : ''}</p></div>
       <div class="vacts">
         <button class="btn" data-act="ir-painel" title="Ver painel">${ic('gauge')}<span class="t">Ver painel</span></button>
         ${com ? '' : `<button class="btn pri" data-act="novo" title="${ttNovo}">${icNovo}<span class="t">Nova meta / indicador</span></button>`}
       </div>
     </div>
-    ${com ? `<div class="info aviso">${ic('lock')}<span>Login <b>comercial</b>: aqui você lança somente as <b>metas</b> dos indicadores da área ${esc(areaComercial() || AREA_COMERCIAL)}. Realizados, outras áreas e o cadastro de indicadores ficam bloqueados.</span></div>` : ''}
+    ${com ? `<div class="info aviso">${ic('lock')}<span>Login <b>comercial</b>: aqui você lança somente o <b>realizado</b> dos indicadores da área ${esc(areaComercial() || AREA_COMERCIAL)}. Metas, outras áreas e o cadastro de indicadores ficam bloqueados.</span></div>` : ''}
     ${com ? `<div class="tools">${selAnos('lAno')}<span class="salvo" id="salvoInfo"></span></div>` : `<div class="tools">
       ${selAnos('lAno')}
       <button class="btn" data-act="novo-ano" title="Criar um novo ano">${ic('cal')}<span class="t">Novo ano</span></button>
@@ -1721,7 +1721,7 @@ function linhasLanc(i){
       <div class="li-top">${tagArea(i.area, 'li-a')}${com ? '' : `<span class="grip" role="button" tabindex="0" draggable="true" data-grip="${id}" title="Arraste para mudar a ordem (ou use as setas ↑ ↓)" aria-label="Mover ${esc(i.nome)}">${ic('grip')}</span>`}</div><div class="li-n">${esc(i.nome)}</div><div class="li-u">${esc(i.unidade)} · ${dirTxt(i)}</div>
       <div class="li-acts">
         ${com ? '' : `<button class="mini" data-act="editar" data-id="${id}" title="Editar indicador">${ic('edit')}</button>`}
-        <button class="mini" data-act="repetir" data-id="${id}" title="Repetir a meta de janeiro em todos os meses">${ic('fill')}</button>
+        ${com ? '' : `<button class="mini" data-act="repetir" data-id="${id}" title="Repetir a meta de janeiro em todos os meses">${ic('fill')}</button>`}
         ${com ? '' : `<button class="mini dng" data-act="excluir" data-id="${id}" title="Excluir indicador${admin() ? '' : ' (somente administrador)'}">${ic('trash')}</button>`}
       </div></td>
     <td class="l stk2 lb"><div class="lbw">Meta${com ? `<span class="ub">${esc(i.unidade)}</span>` : `<select class="usel" data-un="${id}" title="Unidade do indicador — clique para alterar" aria-label="Unidade de ${esc(i.nome)}">${opcoesUnidade(i.unidade, true)}</select>`}</div></td>${MESES.map((_, k) => inp(k, 'meta')).join('')}<td class="ac" data-ac="meta-${id}">${ac.meta}</td></tr>
@@ -1829,7 +1829,7 @@ vLanc.addEventListener('focusin', e => { if(e.target.classList.contains('num')) 
 vLanc.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const i = DB.indicadores.find(x => x.id === b.dataset.id);
-  if(comercial() && (!['ir-painel', 'repetir', 'exportar', 'publicar'].includes(b.dataset.act) || (b.dataset.act === 'repetir' && !ehComercial(i)))){ toast(MSG_COM); return; }
+  if(comercial() && (!['ir-painel', 'exportar', 'publicar'].includes(b.dataset.act))){ toast(MSG_COM); return; }
   switch(b.dataset.act){
     case 'ir-painel': EST.area = EST.lancArea; abrir('indicadores'); break;
     case 'novo':
@@ -2304,7 +2304,7 @@ function atualizarDetalhe(){
   const f = mbox.querySelector('.dtab tfoot'); if(f) f.innerHTML = detRodape();
 }
 function detTopo(editar){
-  if(editar) return `<div class="dedit">${ic('edit')}<span>Edite direto na tabela — salva sozinho ao sair do campo. <b>Enter</b> desce para o próximo mês. Lançando como <b>${esc(usuarioAtual())}</b>.${comercial() ? ' Login comercial: só a coluna <b>Meta</b> pode ser alterada.' : ''}</span></div>`;
+  if(editar) return `<div class="dedit">${ic('edit')}<span>Edite direto na tabela — salva sozinho ao sair do campo. <b>Enter</b> desce para o próximo mês. Lançando como <b>${esc(usuarioAtual())}</b>.${comercial() ? ' Login comercial: só a coluna <b>Realizado</b> pode ser alterada.' : ''}</span></div>`;
   return '';
 }
 function detBotoes(editar, id){
